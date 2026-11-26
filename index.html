@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>과외 수업교재 제작 도구 · v5.5.1</title>
+<title>과외 수업교재 제작 도구 · v5.6</title>
 <style>html,body{margin:0;padding:0;background:#f1f5fb}button,input,select{font:inherit}</style>
 </head>
 <body>
@@ -133,7 +133,7 @@
 #folio-popout-root .settings{flex-wrap:wrap}
 #folio-popout-root .sheet canvas{image-rendering:auto}
 </style>
-<header><div class="brand"><i class="mark">f</i>folio<span>수업교재 스튜디오 · v5.5.1</span></div><div class="actions"><button class="small" id="popoutBtn">브라우저 새 탭 ↗</button><button class="quiet small" id="helpBtn">사용 안내</button><button class="small" id="saveBtn">작업 저장</button><button class="small" id="openBtn">불러오기</button><button class="primary" id="pdfBtn">PDF 내려받기 ↗</button></div></header>
+<header><div class="brand"><i class="mark">f</i>folio<span>수업교재 스튜디오 · v5.6</span></div><div class="actions"><button class="small" id="popoutBtn">브라우저 새 탭 ↗</button><button class="quiet small" id="helpBtn">사용 안내</button><button class="small" id="saveBtn">작업 저장</button><button class="small" id="openBtn">불러오기</button><button class="primary" id="pdfBtn">PDF 내려받기 ↗</button></div></header>
 <div class="launch-card"><div><strong>브라우저에서 크게 편집하기</strong><p class="muted">현재 작업을 새 탭에서 이어서 열 수 있어요.</p><details id="browserHelp"><summary>Chrome · Edge에서 여는 방법</summary><p id="browserHint">아래 ‘앱 HTML 저장’을 누르고, 내려받은 HTML 파일을 마우스 오른쪽 버튼 → ‘연결 프로그램’ → Chrome 또는 Edge로 여세요. 새 탭이 차단된 경우에도 이 방법으로 열 수 있어요.</p></details></div><div class="actions"><button id="launchBtn" class="primary">새 탭으로 열기 ↗</button><button id="downloadAppBtn">앱 HTML 저장</button></div></div>
 <div class="intro"><div><div class="eyebrow">LESSON MATERIALS</div><h1>다음 수업을, 한 권으로.</h1><p class="muted">20쪽 이상 한 번에 추출하고, 최대 4문제씩 여유 있게 배치하세요.</p></div><span class="pill" id="modePill">쎈 미적분Ⅰ · 추출 예시</span></div>
 <div class="layout">
@@ -2410,11 +2410,30 @@ function groupConceptHeaders(headers,anchors=[]){
 }
 // RPM uses four-digit native number anchors; concept/type boxes never become candidates.
 // Work on an analysis copy, then crop the original at its original pixel scale.
+// A chapter tab touches the page edge. An inset green condition box does not.
+// Follow connected color at the edge, including short/pastel curved tabs.
+function rpmContentRight(data,W,H){
+ const start=Math.floor(W*.90),width=W-start,seen=new Uint8Array(width*H),queue=new Int32Array(width*H);
+ const colored=(x,y)=>{const k=(y*W+x)*4,r=data[k],g=data[k+1],b=data[k+2];return Math.max(r,g,b)>120&&Math.max(r,g,b)-Math.min(r,g,b)>10};
+ let right=W-14;
+ for(let y=0;y<H;y++)for(let x=W-2;x<W;x++){
+  const key=y*width+x-start;if(seen[key]||!colored(x,y))continue;
+  let begin=0,end=1,left=x,top=y,bottom=y;queue[0]=key;seen[key]=1;
+  while(begin<end){const p=queue[begin++],px=p%width+start,py=Math.floor(p/width);left=Math.min(left,px);top=Math.min(top,py);bottom=Math.max(bottom,py);
+   for(let yy=Math.max(0,py-1);yy<=Math.min(H-1,py+1);yy++)for(let xx=Math.max(start,px-1);xx<=Math.min(W-1,px+1);xx++){const q=yy*width+xx-start;if(!seen[q]&&colored(xx,yy)){seen[q]=1;queue[end++]=q}}
+  }
+  // Reject full-width banners and wide figures crossing the inner strip boundary.
+  if(left>start+1&&W-left>=2&&bottom-top>=5&&end>=10)right=Math.min(right,left-3);
+ }
+ return right;
+}
+
 async function segmentRPM(src,colMode,options={}){
  if(!options.nativeHeaders?.length)return[];
  const scale=Math.min(1,850/src.width),c=canvas(src.width*scale,src.height*scale),g=c.getContext('2d');g.drawImage(src,0,0,c.width,c.height);
  const W=c.width,H=c.height,data=g.getImageData(0,0,W,H).data,bottom=Math.floor(H*.957),items=(options.nativeItems||[]).map(a=>({...a,x:a.x*scale,y:a.y*scale,w:a.w*scale,h:a.h*scale}));
  let headers=options.nativeHeaders.filter(a=>a.height>=src.width*.018&&a.height<=src.width*.027).map(a=>({...a,left:a.left*scale,y:a.y*scale,end:a.end*scale,height:a.height*scale})).filter(a=>a.y>H*.025&&a.y<bottom);
+ let nativeData,ownedNative;
  const result=[],groups=colMode==='1'?[headers]:[headers.filter(a=>a.left<W*.5),headers.filter(a=>a.left>=W*.5)];
  for(let col=0;col<groups.length;col++){
   let hs=groups[col];if(!hs.length)continue;
@@ -2423,14 +2442,10 @@ async function segmentRPM(src,colMode,options={}){
   const left=Math.max(0,Math.floor(aligned-5)),span=groups.length===1?W-left:W*.45;
   const opposite=groups[1]?.length?groups[1].map(a=>({x:a.left,n:groups[1].filter(b=>Math.abs(b.left-a.left)<5).length})).sort((a,b)=>b.n-a.n)[0].x:W*.55;
   let right=Math.floor(groups.length===1?W-14:col===0?opposite-24:W-14);
-  if(col===groups.length-1)for(let x=Math.max(left,Math.floor(W*.92));x<right;x++){
-   let run=0,longest=0;for(let y=0;y<bottom;y++){const k=(y*W+x)*4;run=Math.max(data[k],data[k+1],data[k+2])-Math.min(data[k],data[k+1],data[k+2])>50&&Math.min(data[k],data[k+1],data[k+2])<235?run+1:0;longest=Math.max(longest,run)}if(longest>H*.1){right=x-4;break}
-  }
-  const mask=new Uint8Array(W*H);
-  for(let y=0;y<bottom;y++)for(let x=left;x<right;x++){const k=(y*W+x)*4;if(Math.min(data[k],data[k+1],data[k+2])<190)mask[y*W+x]=1}
-  // Retain long pale box/axis strokes when finding the bounds, without changing the crop pixels.
-  for(let y=0;y<bottom;y++){let first=-1;for(let x=left;x<=right;x++){const k=(y*W+x)*4,ink=x<right&&Math.min(data[k],data[k+1],data[k+2])<230;if(ink){if(first<0)first=x}else if(first>=0){if(x-first>=18)for(let z=first;z<x;z++)mask[y*W+z]=1;first=-1}}}
-  for(let x=left;x<right;x++){let first=-1;for(let y=0;y<=bottom;y++){const k=(y*W+x)*4,ink=y<bottom&&Math.min(data[k],data[k+1],data[k+2])<230;if(ink){if(first<0)first=y}else if(first>=0){if(y-first>=24)for(let z=first;z<y;z++)mask[z*W+x]=1;first=-1}}}
+  if(col===groups.length-1)right=Math.min(right,rpmContentRight(data,W,H));
+  const rowFor=h=>hs.filter(a=>Math.abs(a.y-h.y)<h.height*.45).sort((a,b)=>a.left-b.left);
+  const lineTop=(anchor,from,to)=>Math.min(anchor.y,...items.filter(a=>a.x>=from&&a.x<to&&a.y<=anchor.y+anchor.h*.8&&a.y+a.h>=anchor.y-anchor.h*.4&&a.h<=anchor.h*2.5).map(a=>a.y));
+  for(const h of hs){const row=rowFor(h),position=row.indexOf(h),from=position>0?Math.floor(h.left-5):left,to=position+1<row.length?Math.floor(row[position+1].left-5):right;h.cropTop=Math.max(0,lineTop({y:h.y,h:h.height},from,to)-4)}
   const boundaries=items.filter(a=>a.x>=left&&a.x<left+span*.25&&/^유형$/.test(a.text.trim())).map(a=>a.y-14);
   // A long tinted title bar also separates the introductory exercise groups.
   let run=-1;
@@ -2439,17 +2454,20 @@ async function segmentRPM(src,colMode,options={}){
    if(count>(right-left)*.62){if(run<0)run=y}else if(run>=0){if(y-run>=3)boundaries.push(run-3);run=-1}
   }
   const stems=[];
-  for(const a of items){const m=a.text.match(/^\[\s*(\d{4})\s*[~～–-]\s*(\d{4})\s*\]/);if(!m||a.x<left||a.x>left+span*.25)continue;const first=hs.find(h=>+h.number>=+m[1]&&+h.number<=+m[2]&&h.y>a.y);if(first)stems.push({first:+m[1],last:+m[2],top:a.y-3,end:first.y-3})}
+  for(const a of items){const m=a.text.match(/^\[\s*(\d{4})\s*[~～–-]\s*(\d{4})\s*\]/);if(!m||a.x<left||a.x>left+span*.25)continue;const first=hs.find(h=>+h.number>=+m[1]&&+h.number<=+m[2]&&h.y>a.y);if(first)stems.push({first:+m[1],last:+m[2],top:Math.max(0,lineTop(a,left,right)-3),end:first.cropTop-1})}
   const bounds=(top,end,cellLeft=left,cellRight=right)=>{
-   let l=cellRight,r=cellLeft,t=end,b=top,ink=0;
-   for(let y=Math.max(0,Math.floor(top));y<Math.min(bottom,Math.ceil(end));y++)for(let x=cellLeft;x<cellRight;x++){
-    if(mask[y*W+x]){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);ink++}
-   }
+   // Confirm the bounds on the original pixels. A downsampled row can blend
+   // the NEXT stem into blank space or miss the edge of a tiny fraction.
+   if(!nativeData){const original=src.getContext?src:(ownedNative=canvas(src.width,src.height));if(ownedNative)original.getContext('2d').drawImage(src,0,0);nativeData=original.getContext('2d').getImageData(0,0,src.width,src.height).data}
+   const x0=Math.max(0,Math.ceil(cellLeft/scale)),x1=Math.min(src.width,Math.floor(cellRight/scale)),y0=Math.max(0,Math.ceil(top/scale)),y1=Math.min(src.height,Math.floor(end/scale));
+   let l=x1,r=x0,t=y1,b=y0,ink=0;
+   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const k=(y*src.width+x)*4;if(Math.min(nativeData[k],nativeData[k+1],nativeData[k+2])<235){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);ink++}}
    if(ink<10)return null;
-   const pad=4;return{x:Math.max(cellLeft,l-pad)/scale,y:Math.max(top,t-pad)/scale,w:(Math.min(cellRight,r+pad+1)-Math.max(cellLeft,l-pad))/scale,h:(Math.min(end,b+pad+1)-Math.max(top,t-pad))/scale};
+   const pad=Math.max(4,Math.ceil(4/scale)),rx=Math.max(x0,l-pad),ry=Math.max(y0,t-pad);
+   return{x:rx,y:ry,w:Math.min(x1,r+pad+1)-rx,h:Math.min(y1,b+pad+1)-ry};
   };
   for(let i=0;i<hs.length;i++){
-   const h=hs[i],row=hs.filter(a=>Math.abs(a.y-h.y)<h.height*.45).sort((a,b)=>a.left-b.left),position=row.indexOf(h),next=hs.find(a=>a.y>h.y+h.height*.45),top=Math.max(0,h.y-4);let end=next?next.y-4:bottom;
+   const h=hs[i],row=rowFor(h),position=row.indexOf(h),next=hs.find(a=>a.y>h.y+h.height*.45),top=h.cropTop;let end=next?Math.min(...rowFor(next).map(a=>a.cropTop)):bottom;
    const cellLeft=position>0?Math.floor(h.left-5):left,cellRight=position+1<row.length?Math.floor(row[position+1].left-5):right;
    for(const y of [...boundaries,...stems.map(a=>a.top)])if(y>h.end+3&&y<end)end=y;
    const rect=bounds(top,end,cellLeft,cellRight);if(!rect)continue;
@@ -2458,7 +2476,7 @@ async function segmentRPM(src,colMode,options={}){
    result.push({number:h.number,kind:rep?'rep':'apply',rect,sharedRect,referenceWidth:span/scale,col,book:'rpm',verifiedConcept:false});
   }
  }
- releaseCanvas(c);return result;
+ if(ownedNative)releaseCanvas(ownedNative);releaseCanvas(c);return result;
 }
 
 async function segment(src,colMode,options={}){

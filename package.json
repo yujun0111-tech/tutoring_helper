@@ -1,11 +1,11 @@
 {
   "name": "tutoring-helper",
-  "version": "5.5.1",
+  "version": "5.6.0",
   "private": true,
   "description": "Standalone lesson worksheet editor",
   "scripts": {
     "start": "python3 -m http.server 8765 --bind 0.0.0.0",
-    "test": "node --test --test-concurrency=1 tests/app.test.cjs tests/ocr-startup.test.cjs tests/concepts.test.cjs tests/background-cleanup.test.cjs tests/number-selection.test.cjs tests/rpm-background.test.cjs",
+    "test": "node --test --test-concurrency=1 tests/app.test.cjs tests/ocr-startup.test.cjs tests/concepts.test.cjs tests/background-cleanup.test.cjs tests/number-selection.test.cjs tests/rpm-background.test.cjs tests/rpm-crops.test.cjs",
     "bundle:vendor": "node scripts/bundle-vendor.cjs",
     "test:book": "node --test tests/real-book.test.cjs",
     "test:concepts": "node --test tests/real-concepts.test.cjs",
